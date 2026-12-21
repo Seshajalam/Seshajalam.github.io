@@ -8,7 +8,7 @@ import GlassCard from './ui/GlassCard';
 import { contactInfo } from '@/lib/data';
 
 export default function Contact() {
-  const [status, setStatus] = useState<'idle' | 'sending' | 'success' | 'error'>('idle');
+  const [status, setStatus] = useState<'idle' | 'sending' | 'success' | 'activation' | 'error'>('idle');
   const [formData, setFormData] = useState({ name: '', email: '', message: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -25,23 +25,26 @@ export default function Contact() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (status === 'sending' || !validate()) return;
     setStatus('sending');
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
     try {
-      const res = await fetch('https://formsubmit.co/ajax/seshajalamg@gmail.com', {
+      const res = await fetch(`https://formsubmit.co/ajax/${contactInfo.email}`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: JSON.stringify({
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+        body: new URLSearchParams({
           name: formData.name,
           email: formData.email,
           message: formData.message,
           _subject: `Portfolio Contact from ${formData.name}`,
         }),
       });
-      if (res.ok) {
+      const result = await res.json();
+      if (typeof result?.message === 'string' && /activat|confirm (?:your|the) (?:form|email)/i.test(result.message)) {
+        setStatus('activation');
+      } else if (res.ok && (result?.success === true || result?.success === 'true')) {
         setStatus('success');
         setFormData({ name: '', email: '', message: '' });
       } else {
@@ -49,8 +52,14 @@ export default function Contact() {
       }
     } catch {
       setStatus('error');
+    } finally {
+      window.clearTimeout(timeout);
     }
   };
+
+  const draftSubject = encodeURIComponent(`Portfolio enquiry from ${formData.name}`);
+  const draftBody = encodeURIComponent(`${formData.message}\n\n${formData.name}\n${formData.email}`);
+  const draftHref = `mailto:${contactInfo.email}?subject=${draftSubject}&body=${draftBody}`;
 
   const infoItems = [
     { icon: FaEnvelope, label: 'Email', value: contactInfo.email, href: `mailto:${contactInfo.email}` },
@@ -114,6 +123,7 @@ export default function Contact() {
                 <div>
                   <input
                     type="text"
+                    disabled={status === 'sending'}
                     placeholder="Your Name"
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -126,6 +136,7 @@ export default function Contact() {
                 <div>
                   <input
                     type="email"
+                    disabled={status === 'sending'}
                     placeholder="Your Email"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
@@ -137,6 +148,7 @@ export default function Contact() {
                 </div>
                 <div>
                   <textarea
+                    disabled={status === 'sending'}
                     placeholder="Your Message"
                     rows={5}
                     value={formData.message}
@@ -161,13 +173,17 @@ export default function Contact() {
                   )}
                 </button>
                 {status === 'success' && (
-                  <p className="text-green-400 text-center text-sm">
-                    Message sent successfully! I&apos;ll get back to you soon.
+                  <p role="status" className="text-green-400 text-center text-sm">
+                    Thank you! The email service accepted your enquiry.
                   </p>
                 )}
-                {status === 'error' && (
-                  <p className="text-red-400 text-center text-sm">
-                    Something went wrong. Please try again or email me directly.
+                {(status === 'error' || status === 'activation') && (
+                  <p role="alert" className="text-center text-sm">
+                    {status === 'activation'
+                      ? 'This form is awaiting activation by the site owner.'
+                      : 'The email service did not confirm your enquiry.'}{' '}
+                    <a className="underline" href={draftHref}>Open your enquiry in your email app</a>
+                    {' '}to send it directly to {contactInfo.email}.
                   </p>
                 )}
               </form>
