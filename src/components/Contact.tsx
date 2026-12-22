@@ -8,9 +8,10 @@ import GlassCard from './ui/GlassCard';
 import { contactInfo } from '@/lib/data';
 
 export default function Contact() {
-  const [status, setStatus] = useState<'idle' | 'sending' | 'success' | 'activation' | 'error'>('idle');
+  const [status, setStatus] = useState<'idle' | 'sending' | 'waiting' | 'success' | 'activation' | 'rejected' | 'unconfirmed'>('idle');
   const [formData, setFormData] = useState({ name: '', email: '', message: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const isSending = status === 'sending' || status === 'waiting';
 
   const validate = () => {
     const errs: Record<string, string> = {};
@@ -25,10 +26,11 @@ export default function Contact() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (status === 'sending' || !validate()) return;
+    if (isSending || !validate()) return;
     setStatus('sending');
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 15000);
+    const slowResponse = window.setTimeout(() => setStatus('waiting'), 15000);
+    const timeout = window.setTimeout(() => controller.abort(), 120000);
     try {
       const res = await fetch(`https://formsubmit.co/ajax/${contactInfo.email}`, {
         method: 'POST',
@@ -47,12 +49,15 @@ export default function Contact() {
       } else if (res.ok && (result?.success === true || result?.success === 'true')) {
         setStatus('success');
         setFormData({ name: '', email: '', message: '' });
+      } else if (result?.success === false || result?.success === 'false') {
+        setStatus('rejected');
       } else {
-        setStatus('error');
+        setStatus('unconfirmed');
       }
     } catch {
-      setStatus('error');
+      setStatus('unconfirmed');
     } finally {
+      window.clearTimeout(slowResponse);
       window.clearTimeout(timeout);
     }
   };
@@ -60,6 +65,11 @@ export default function Contact() {
   const draftSubject = encodeURIComponent(`Portfolio enquiry from ${formData.name}`);
   const draftBody = encodeURIComponent(`${formData.message}\n\n${formData.name}\n${formData.email}`);
   const draftHref = `mailto:${contactInfo.email}?subject=${draftSubject}&body=${draftBody}`;
+  const deliveryNotice = {
+    activation: 'This form is awaiting activation by the site owner. You can send your enquiry by email.',
+    rejected: 'The email service declined this enquiry. You can send it by email.',
+    unconfirmed: 'Delivery is unconfirmed. Your enquiry may already have arrived, so sending it again could create a duplicate.',
+  };
 
   const infoItems = [
     { icon: FaEnvelope, label: 'Email', value: contactInfo.email, href: `mailto:${contactInfo.email}` },
@@ -123,7 +133,7 @@ export default function Contact() {
                 <div>
                   <input
                     type="text"
-                    disabled={status === 'sending'}
+                    disabled={isSending}
                     placeholder="Your Name"
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -136,7 +146,7 @@ export default function Contact() {
                 <div>
                   <input
                     type="email"
-                    disabled={status === 'sending'}
+                    disabled={isSending}
                     placeholder="Your Email"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
@@ -148,7 +158,7 @@ export default function Contact() {
                 </div>
                 <div>
                   <textarea
-                    disabled={status === 'sending'}
+                    disabled={isSending}
                     placeholder="Your Message"
                     rows={5}
                     value={formData.message}
@@ -161,10 +171,10 @@ export default function Contact() {
                 </div>
                 <button
                   type="submit"
-                  disabled={status === 'sending'}
+                  disabled={isSending}
                   className="w-full py-3 rounded-full font-medium bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-secondary)] text-white hover:shadow-lg hover:shadow-[var(--accent-primary)]/25 hover:scale-[1.02] transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
-                  {status === 'sending' ? (
+                  {isSending ? (
                     'Sending...'
                   ) : (
                     <>
@@ -172,18 +182,21 @@ export default function Contact() {
                     </>
                   )}
                 </button>
+                {status === 'waiting' && (
+                  <p role="status" className="text-center text-sm">
+                    Still waiting for the email service to confirm. Please keep this page open.
+                    Your enquiry may already have arrived.
+                  </p>
+                )}
                 {status === 'success' && (
                   <p role="status" className="text-green-400 text-center text-sm">
                     Thank you! The email service accepted your enquiry.
                   </p>
                 )}
-                {(status === 'error' || status === 'activation') && (
+                {(status === 'unconfirmed' || status === 'activation' || status === 'rejected') && (
                   <p role="alert" className="text-center text-sm">
-                    {status === 'activation'
-                      ? 'This form is awaiting activation by the site owner.'
-                      : 'The email service did not confirm your enquiry.'}{' '}
-                    <a className="underline" href={draftHref}>Open your enquiry in your email app</a>
-                    {' '}to send it directly to {contactInfo.email}.
+                    {deliveryNotice[status]}{' '}
+                    <a className="underline" href={draftHref}>Open an email draft</a>
                   </p>
                 )}
               </form>
