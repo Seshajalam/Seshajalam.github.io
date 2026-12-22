@@ -22,6 +22,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        <link rel="preconnect" href="https://formsubmit.co" crossOrigin="anonymous" />
         <title>Seshajalam G | AI Research & ML Engineer Portfolio</title>
         <meta name="description" content="Portfolio of Seshajalam G — AI Engineer specializing in deep learning, computer vision, and NLP." />
         <meta name="viewport" content="width=device-width, initial-scale=1" />

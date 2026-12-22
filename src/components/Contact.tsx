@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, FormEvent } from 'react';
+import { useEffect, useRef, useState, FormEvent } from 'react';
 import { motion } from 'framer-motion';
 import { FaEnvelope, FaPhone, FaMapMarkerAlt, FaPaperPlane } from 'react-icons/fa';
 import SectionHeading from './ui/SectionHeading';
@@ -8,10 +8,16 @@ import GlassCard from './ui/GlassCard';
 import { contactInfo } from '@/lib/data';
 
 export default function Contact() {
-  const [status, setStatus] = useState<'idle' | 'sending' | 'waiting' | 'success' | 'activation' | 'rejected' | 'unconfirmed'>('idle');
+  const [status, setStatus] = useState<'idle' | 'sending' | 'success' | 'activation' | 'rejected' | 'unconfirmed'>('idle');
   const [formData, setFormData] = useState({ name: '', email: '', message: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const isSending = status === 'sending' || status === 'waiting';
+  const receiptHeading = useRef<HTMLHeadingElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const showReceipt = status === 'sending' || status === 'success';
+
+  useEffect(() => {
+    if (showReceipt) receiptHeading.current?.focus({ preventScroll: true });
+  }, [showReceipt]);
 
   const validate = () => {
     const errs: Record<string, string> = {};
@@ -26,22 +32,25 @@ export default function Contact() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (isSending || !validate()) return;
+    if (showReceipt || !validate()) return;
     setStatus('sending');
     const controller = new AbortController();
-    const slowResponse = window.setTimeout(() => setStatus('waiting'), 15000);
     const timeout = window.setTimeout(() => controller.abort(), 120000);
     try {
+      const body = new URLSearchParams({
+        name: formData.name,
+        email: formData.email,
+        message: formData.message,
+        _subject: `Portfolio Contact from ${formData.name}`,
+      });
       const res = await fetch(`https://formsubmit.co/ajax/${contactInfo.email}`, {
         method: 'POST',
         headers: { Accept: 'application/json' },
         signal: controller.signal,
-        body: new URLSearchParams({
-          name: formData.name,
-          email: formData.email,
-          message: formData.message,
-          _subject: `Portfolio Contact from ${formData.name}`,
-        }),
+        // Keep typical enquiries in flight if the visitor leaves the page.
+        // URLSearchParams serializes to ASCII, so this length is the encoded byte count.
+        keepalive: body.toString().length <= 64 * 1024,
+        body,
       });
       const result = await res.json();
       if (typeof result?.message === 'string' && /activat|confirm (?:your|the) (?:form|email)/i.test(result.message)) {
@@ -57,7 +66,6 @@ export default function Contact() {
     } catch {
       setStatus('unconfirmed');
     } finally {
-      window.clearTimeout(slowResponse);
       window.clearTimeout(timeout);
     }
   };
@@ -129,11 +137,38 @@ export default function Contact() {
             transition={{ duration: 0.6 }}
           >
             <GlassCard hover={false}>
-              <form onSubmit={handleSubmit} className="space-y-5">
+              {showReceipt && (
+                <div className="space-y-4">
+                  <h3 ref={receiptHeading} tabIndex={-1} className="font-display text-2xl font-bold">
+                    {status === 'success' ? 'Enquiry accepted' : 'Confirmation pending'}
+                  </h3>
+                  <p role="status" className="text-[var(--text-secondary)]">
+                    {status === 'success'
+                      ? 'Thank you! The email service accepted your enquiry.'
+                      : 'You can keep browsing this portfolio. Your delivery status will appear here.'}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <a href="#projects" className="font-medium underline">View projects</a>
+                    {status === 'success' && (
+                      <button
+                        type="button"
+                        className="font-medium underline"
+                        onClick={() => {
+                          setStatus('idle');
+                          requestAnimationFrame(() => nameInput.current?.focus());
+                        }}
+                      >
+                        Write another enquiry
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+              <form hidden={showReceipt} onSubmit={handleSubmit} className="space-y-5">
                 <div>
                   <input
                     type="text"
-                    disabled={isSending}
+                    ref={nameInput}
                     placeholder="Your Name"
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -146,7 +181,6 @@ export default function Contact() {
                 <div>
                   <input
                     type="email"
-                    disabled={isSending}
                     placeholder="Your Email"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
@@ -158,7 +192,6 @@ export default function Contact() {
                 </div>
                 <div>
                   <textarea
-                    disabled={isSending}
                     placeholder="Your Message"
                     rows={5}
                     value={formData.message}
@@ -171,28 +204,10 @@ export default function Contact() {
                 </div>
                 <button
                   type="submit"
-                  disabled={isSending}
-                  className="w-full py-3 rounded-full font-medium bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-secondary)] text-white hover:shadow-lg hover:shadow-[var(--accent-primary)]/25 hover:scale-[1.02] transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                  className="w-full py-3 rounded-full font-medium bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-secondary)] text-white hover:shadow-lg hover:shadow-[var(--accent-primary)]/25 hover:scale-[1.02] transition-all flex items-center justify-center gap-2"
                 >
-                  {isSending ? (
-                    'Sending...'
-                  ) : (
-                    <>
-                      <FaPaperPlane /> Send Message
-                    </>
-                  )}
+                  <FaPaperPlane /> Send Message
                 </button>
-                {status === 'waiting' && (
-                  <p role="status" className="text-center text-sm">
-                    Still waiting for the email service to confirm. Please keep this page open.
-                    Your enquiry may already have arrived.
-                  </p>
-                )}
-                {status === 'success' && (
-                  <p role="status" className="text-green-400 text-center text-sm">
-                    Thank you! The email service accepted your enquiry.
-                  </p>
-                )}
                 {(status === 'unconfirmed' || status === 'activation' || status === 'rejected') && (
                   <p role="alert" className="text-center text-sm">
                     {deliveryNotice[status]}{' '}
